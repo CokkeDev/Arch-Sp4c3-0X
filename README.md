@@ -95,6 +95,9 @@ Escribe `atajos` en cualquier terminal para ver la lista completa.
 
 ## Instalación (resumen)
 
+> 📘 ¿Primera vez con una máquina virtual de Linux? Sigue la **[guía paso a paso](docs/INSTALACION.md)**:
+> explica desde instalar VMware hasta el escritorio terminado, con cada clic y cada comando.
+
 1. Crea una VM UEFI (probado en VMware Workstation: 4 CPU, 6 GB RAM, 80 GB, 3D activado).
 2. Arranca la ISO de Arch y ejecuta la instalación base (te pide confirmación y contraseñas):
    ```bash
