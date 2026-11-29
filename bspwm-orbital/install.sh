@@ -13,7 +13,7 @@ fi
 
 PKGS="bspwm sxhkd polybar picom kitty rofi feh xclip flameshot bat
       xorg-server xorg-xinit xorg-xsetroot xorg-xrandr ttf-jetbrains-mono-nerd python-pillow
-      qt6-declarative xdotool"
+      qt6-declarative xdotool xss-lock i3lock xorg-xset"
 
 echo "[1/5] Paquetes"
 if [ -n "${SKIP_PKGS:-}" ]; then

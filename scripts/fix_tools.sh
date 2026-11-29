@@ -3,7 +3,8 @@
 set -uo pipefail
 : > /root/fix_result.txt
 : > /root/fix.log
-pacman -Sy --noconfirm >>/root/fix.log 2>&1 || true
+# -Syu, no -Sy: sincronizar sin actualizar deja el sistema en actualización parcial
+pacman -Syu --noconfirm >>/root/fix.log 2>&1 || { echo "FAIL pacman -Syu (ver /root/fix.log)" >> /root/fix_result.txt; exit 1; }
 
 pkgs="john hashcat hydra hashid medusa seclists wordlists \
 wireshark-qt wireshark-cli tcpdump gnu-netcat openbsd-netcat socat bettercap ettercap responder \

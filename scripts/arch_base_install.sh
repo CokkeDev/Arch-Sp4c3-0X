@@ -4,6 +4,8 @@
 #
 # Uso:  DISK=/dev/sda AH_USER=hacker AH_HOSTNAME=archhacker AH_TZ=UTC bash arch_base_install.sh
 # Las contraseñas se piden al ejecutar (no se guardan en el script).
+# ROOTPASS/USERPASS por variable de entorno solo para automatizar: quedan en el
+# historial de la shell y en /proc/<pid>/environ mientras corre la instalación.
 set -euo pipefail
 
 DISK="${DISK:-/dev/sda}"
@@ -61,7 +63,7 @@ pacstrap -K /mnt \
   pipewire pipewire-pulse pipewire-alsa pipewire-jack wireplumber \
   plasma-meta sddm konsole dolphin kate ark spectacle firefox \
   noto-fonts noto-fonts-emoji ttf-dejavu ttf-liberation \
-  open-vm-tools gtkmm3 xorg-xwayland mesa
+  open-vm-tools gtkmm3 xorg-xwayland mesa nftables
 
 echo "### 6. fstab"
 genfstab -U /mnt >> /mnt/etc/fstab
@@ -70,45 +72,79 @@ ROOTUUID=$(blkid -s UUID -o value "$ROOT")
 echo "### ROOTUUID=$ROOTUUID"
 
 echo "### 7. Configuracion en chroot"
-arch-chroot /mnt /bin/bash -euo pipefail <<CHROOT
-ln -sf /usr/share/zoneinfo/$TZ /etc/localtime
+# Heredoc con comillas: nada se expande al escribir el script. Los valores entran
+# como variables de entorno y las contraseñas nunca forman parte del texto.
+arch-chroot /mnt /usr/bin/env AH_TZ="$TZ" AH_HOST="$HOSTNAME" AH_USER="$USERNAME" AH_ROOTUUID="$ROOTUUID" \
+    /bin/bash -euo pipefail <<'CHROOT'
+ln -sf "/usr/share/zoneinfo/$AH_TZ" /etc/localtime
 hwclock --systohc
 
 sed -i 's/^#\(es_ES.UTF-8 UTF-8\)/\1/' /etc/locale.gen
 sed -i 's/^#\(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen
 locale-gen
 echo 'LANG=es_ES.UTF-8' > /etc/locale.conf
-echo 'KEYMAP=la-latam' > /etc/vconsole.conf
+echo 'KEYMAP=la-latin1' > /etc/vconsole.conf
 
-echo '$HOSTNAME' > /etc/hostname
-printf '127.0.0.1   localhost\n::1         localhost\n127.0.1.1   $HOSTNAME.localdomain $HOSTNAME\n' > /etc/hosts
+echo "$AH_HOST" > /etc/hostname
+printf '127.0.0.1   localhost\n::1         localhost\n127.0.1.1   %s.localdomain %s\n' "$AH_HOST" "$AH_HOST" > /etc/hosts
 
 printf '[zram0]\nzram-size = ram / 2\ncompression-algorithm = zstd\n' > /etc/systemd/zram-generator.conf
 
-echo 'root:$ROOTPASS' | chpasswd
-
-useradd -m -G wheel,network,video,audio,storage,power,rfkill -s /bin/bash $USERNAME
-echo '$USERNAME:$USERPASS' | chpasswd
+useradd -m -G wheel,network,video,audio,storage,power,rfkill -s /bin/bash "$AH_USER"
 printf '%%wheel ALL=(ALL:ALL) ALL\n' > /etc/sudoers.d/10-wheel
 chmod 440 /etc/sudoers.d/10-wheel
 
 bootctl install
 printf 'default arch.conf\ntimeout 3\nconsole-mode max\neditor no\n' > /boot/loader/loader.conf
-printf 'title   Arch Linux (ArchHacker)\nlinux   /vmlinuz-linux\ninitrd  /intel-ucode.img\ninitrd  /initramfs-linux.img\noptions root=UUID=$ROOTUUID rw quiet\n' > /boot/loader/entries/arch.conf
+printf 'title   Arch Linux (ArchHacker)\nlinux   /vmlinuz-linux\ninitrd  /intel-ucode.img\ninitrd  /initramfs-linux.img\noptions root=UUID=%s rw quiet\n' "$AH_ROOTUUID" > /boot/loader/entries/arch.conf
 
-systemctl enable NetworkManager sddm sshd vmtoolsd vmware-vmblock-fuse fstrim.timer
+systemctl enable NetworkManager sddm vmtoolsd vmware-vmblock-fuse fstrim.timer nftables
 CHROOT
 
-echo "### 8. SSH: solo con clave y sin acceso directo de root"
-# Si arrancaste la ISO con tu clave pública en /root/.ssh/authorized_keys,
-# se copia al usuario normal. root no puede entrar por SSH.
-if [ -s /root/.ssh/authorized_keys ]; then
-    install -d -m700 /mnt/home/$USERNAME/.ssh
-    cp /root/.ssh/authorized_keys /mnt/home/$USERNAME/.ssh/authorized_keys
-    chmod 600 /mnt/home/$USERNAME/.ssh/authorized_keys
-    arch-chroot /mnt chown -R $USERNAME:$USERNAME /home/$USERNAME/.ssh
-fi
+# Contraseñas por stdin: no pasan por el texto del script ni por argumentos.
+printf 'root:%s\n' "$ROOTPASS" | arch-chroot /mnt chpasswd
+printf '%s:%s\n' "$USERNAME" "$USERPASS" | arch-chroot /mnt chpasswd
+unset ROOTPASS USERPASS
+
+echo "### 8. Firewall: solo conexiones salientes y SSH entrante"
+cat > /mnt/etc/nftables.conf <<'NFT'
+#!/usr/bin/nft -f
+# Abrir un puerto durante una prueba:  nft add rule inet filter input tcp dport 4444 accept
+# MITM (forwarding):                    nft chain inet filter forward '{ policy accept; }'
+flush ruleset
+table inet filter {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    ct state established,related accept
+    ct state invalid drop
+    iif lo accept
+    meta l4proto { icmp, ipv6-icmp } accept
+    tcp dport 22 accept   # solo útil si sshd está activo (requiere clave, ver paso 9)
+  }
+  chain forward { type filter hook forward priority 0; policy drop; }
+  chain output  { type filter hook output priority 0; policy accept; }
+}
+NFT
+
+echo "### 9. SSH: solo con clave y sin acceso directo de root"
 install -d /mnt/etc/ssh/sshd_config.d
-echo 'PermitRootLogin no' > /mnt/etc/ssh/sshd_config.d/10-archhacker.conf
+cat > /mnt/etc/ssh/sshd_config.d/10-archhacker.conf <<'SSHD'
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+MaxAuthTries 3
+AllowAgentForwarding no
+SSHD
+# Si arrancaste la ISO con tu clave pública en /root/.ssh/authorized_keys,
+# se copia al usuario normal y sshd se activa. Sin clave, sshd queda apagado.
+if [ -s /root/.ssh/authorized_keys ]; then
+    install -d -m700 "/mnt/home/$USERNAME/.ssh"
+    cp /root/.ssh/authorized_keys "/mnt/home/$USERNAME/.ssh/authorized_keys"
+    chmod 600 "/mnt/home/$USERNAME/.ssh/authorized_keys"
+    arch-chroot /mnt chown -R "$USERNAME:$USERNAME" "/home/$USERNAME/.ssh"
+    arch-chroot /mnt systemctl enable sshd
+else
+    echo "    sin clave en /root/.ssh/authorized_keys: sshd queda desactivado"
+fi
 
 echo "### INSTALL_BASE_DONE"

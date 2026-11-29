@@ -1,5 +1,5 @@
 #!/bin/sh
-# Orbital — bspwm (diseño: https://claude.ai/artifact/EACVk7iA4wJZnFBHtK6u1H)
+# Orbital — bspwm (ver docs/screenshots/bspwm.png)
 
 pgrep -x sxhkd >/dev/null || sxhkd &
 
@@ -32,6 +32,11 @@ bspc rule -a '*:*:OrbitalBg'  manage=off
 
 # --- Autostart ----------------------------------------------------------
 xsetroot -cursor_name left_ptr &
+
+# Bloqueo de pantalla: atiende "loginctl lock-session" (menú de apagado) y
+# bloquea solo tras 5 min sin actividad. Sin esto, "Bloquear pantalla" no hace nada.
+xset s 300 300
+pgrep -x xss-lock >/dev/null || xss-lock --transfer-sleep-lock -- i3lock -n -c 0b0e17 &
 
 # Integración VMware (copiar/pegar y ajuste de resolución)
 command -v vmware-user-suid-wrapper >/dev/null && vmware-user-suid-wrapper &

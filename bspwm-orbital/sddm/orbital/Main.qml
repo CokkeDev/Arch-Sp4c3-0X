@@ -1,5 +1,5 @@
 // Orbital — tema SDDM: terminal verde sobre la Tierra ASCII de Orbiter.
-// Diseño: https://claude.ai/artifact/EACVk7iA4wJZnFBHtK6u1H (tablero Login)
+// Diseño: ver docs/screenshots/login.png
 import QtQuick
 import "orbiter"
 
