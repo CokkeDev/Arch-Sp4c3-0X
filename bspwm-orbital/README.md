@@ -1,7 +1,7 @@
 # Orbital: bspwm + polybar
 
 Entorno de pentesting al estilo S4vitar, adaptado al fondo ASCII de la Tierra.
-Diseño: https://claude.ai/artifact/EACVk7iA4wJZnFBHtK6u1H
+Diseño: ver las capturas en [`docs/screenshots/`](../docs/screenshots/).
 
 Se instala como **otra sesión** en SDDM. KDE Plasma no se toca: eliges una u
 otra al iniciar sesión.
